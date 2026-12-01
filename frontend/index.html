@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LogiTrans Express - Gestión Logística</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+    <section id="vista-login" class="login-container">
+        <div class="login-card">
+            <h1>LogiTrans Express</h1>
+            <p class="subtitulo">Sistema de Gestión de Transporte y Logística</p>
+            <form id="form-login">
+                <div class="campo">
+                    <label for="login-usuario">Usuario o Correo</label>
+                    <input type="text" id="login-usuario" required >
+                </div>
+                <div class="campo">
+                    <label for="login-contrasena">Contraseña</label>
+                    <input type="password" id="login-contrasena" required >
+                </div>
+                <button type="submit" class="btn btn-primario btn-full">Iniciar Sesión</button>
+            </form>
+            <div id="mensaje-login" class="alerta oculto"></div>
+        </div>
+    </section>
+
+    <section id="vista-panel" class="panel-container oculto">
+        <header class="topbar">
+            <div class="marca">
+                <h2>LogiTrans Express</h2>
+                <span id="info-usuario" class="badge"></span>
+            </div>
+            <button id="btn-logout" class="btn btn-peligro">Cerrar Sesión</button>
+        </header>
+
+        <nav class="tabs">
+            <button class="tab-btn activo" data-tab="tab-conductores">Conductores</button>
+            <button class="tab-btn" data-tab="tab-vehiculos">Vehículos</button>
+            <button class="tab-btn" data-tab="tab-rutas">Rutas</button>
+            <button class="tab-btn" data-tab="tab-programaciones">Programación de Viajes</button>
+            <button class="tab-btn" data-tab="tab-seguimientos">Seguimiento y Novedades</button>
+        </nav>
+
+        <main class="contenido">
+            <div id="alerta-global" class="alerta oculto"></div>
+
+            <div id="tab-conductores" class="tab-contenido activo">
+                <div class="grid-modulo">
+                    <div class="card">
+                        <h3 id="titulo-form-conductor">Registrar Conductor</h3>
+                        <form id="form-conductor">
+                            <input type="hidden" id="conductor-id">
+                            <div class="campo">
+                                <label>Nombres *</label>
+                                <input type="text" id="conductor-nombres" required>
+                            </div>
+                            <div class="campo">
+                                <label>Apellidos *</label>
+                                <input type="text" id="conductor-apellidos" required>
+                            </div>
+                            <div class="campo">
+                                <label>Documento *</label>
+                                <input type="text" id="conductor-documento" required>
+                            </div>
+                            <div class="campo">
+                                <label>Teléfono *</label>
+                                <input type="text" id="conductor-telefono" required>
+                            </div>
+                            <div class="campo">
+                                <label>Correo *</label>
+                                <input type="email" id="conductor-correo" required>
+                            </div>
+                            <div class="campo">
+                                <label>Número de Licencia *</label>
+                                <input type="text" id="conductor-licencia" required>
+                            </div>
+                            <div class="campo">
+                                <label>Categoría de Licencia *</label>
+                                <input type="text" id="conductor-categoria" required>
+                            </div>
+                            <div class="campo">
+                                <label>Vencimiento de Licencia *</label>
+                                <input type="date" id="conductor-vencimiento" required>
+                            </div>
+                            <div class="campo">
+                                <label>Estado</label>
+                                <select id="conductor-estado">
+                                    <option value="disponible">Disponible</option>
+                                    <option value="en_ruta">En ruta</option>
+                                    <option value="inactivo">Inactivo</option>
+                                </select>
+                            </div>
+                            <div class="acciones-form">
+                                <button type="submit" class="btn btn-primario">Guardar</button>
+                                <button type="button" id="btn-cancelar-conductor" class="btn btn-secundario oculto">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <div class="cabecera-tabla">
+                            <h3>Lista de Conductores</h3>
+                            <input type="text" id="filtro-conductor" placeholder="Buscar por documento o nombre">
+                        </div>
+                        <div class="tabla-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Nombre Completo</th>
+                                        <th>Documento</th>
+                                        <th>Licencia</th>
+                                        <th>Vencimiento</th>
+                                        <th>Estado</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tabla-conductores"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-vehiculos" class="tab-contenido">
+                <div class="grid-modulo">
+                    <div class="card">
+                        <h3 id="titulo-form-vehiculo">Registrar Vehículo</h3>
+                        <form id="form-vehiculo">
+                            <input type="hidden" id="vehiculo-id">
+                            <div class="campo">
+                                <label>Placa *</label>
+                                <input type="text" id="vehiculo-placa" required>
+                            </div>
+                            <div class="campo">
+                                <label>Tipo de Vehículo *</label>
+                                <input type="text" id="vehiculo-tipo" required>
+                            </div>
+                            <div class="campo">
+                                <label>Capacidad de Carga (kg) *</label>
+                                <input type="number" step="0.01" min="0.01" id="vehiculo-capacidad" required>
+                            </div>
+                            <div class="campo">
+                                <label>Marca *</label>
+                                <input type="text" id="vehiculo-marca" required>
+                            </div>
+                            <div class="campo">
+                                <label>Modelo *</label>
+                                <input type="text" id="vehiculo-modelo" required>
+                            </div>
+                            <div class="campo">
+                                <label>Estado</label>
+                                <select id="vehiculo-estado">
+                                    <option value="disponible">Disponible</option>
+                                    <option value="en_ruta">En ruta</option>
+                                    <option value="mantenimiento">Mantenimiento</option>
+                                    <option value="inactivo">Inactivo</option>
+                                </select>
+                            </div>
+                            <div class="acciones-form">
+                                <button type="submit" class="btn btn-primario">Guardar</button>
+                                <button type="button" id="btn-cancelar-vehiculo" class="btn btn-secundario oculto">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <div class="cabecera-tabla">
+                            <h3>Flota de Vehículos</h3>
+                            <input type="text" id="filtro-vehiculo" placeholder="Buscar por placa o estado">
+                        </div>
+                        <div class="tabla-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Placa</th>
+                                        <th>Tipo</th>
+                                        <th>Marca / Modelo</th>
+                                        <th>Capacidad</th>
+                                        <th>Estado</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tabla-vehiculos"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-rutas" class="tab-contenido">
+                <div class="grid-modulo">
+                    <div class="card">
+                        <h3 id="titulo-form-ruta">Registrar Ruta</h3>
+                        <form id="form-ruta">
+                            <input type="hidden" id="ruta-id">
+                            <div class="campo">
+                                <label>Ciudad Origen *</label>
+                                <input type="text" id="ruta-origen" required>
+                            </div>
+                            <div class="campo">
+                                <label>Ciudad Destino *</label>
+                                <input type="text" id="ruta-destino" required>
+                            </div>
+                            <div class="campo">
+                                <label>Distancia (km) *</label>
+                                <input type="number" step="0.01" min="0.01" id="ruta-distancia" required>
+                            </div>
+                            <div class="campo">
+                                <label>Tiempo Estimado *</label>
+                                <input type="text" id="ruta-tiempo" placeholder="Ej: 4 horas 30 min" required>
+                            </div>
+                            <div class="campo">
+                                <label>Observaciones</label>
+                                <textarea id="ruta-observaciones" rows="3"></textarea>
+                            </div>
+                            <div class="acciones-form">
+                                <button type="submit" class="btn btn-primario">Guardar</button>
+                                <button type="button" id="btn-cancelar-ruta" class="btn btn-secundario oculto">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <div class="cabecera-tabla">
+                            <h3>Rutas Registradas</h3>
+                            <input type="text" id="filtro-ruta" placeholder="Buscar por origen o destino">
+                        </div>
+                        <div class="tabla-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Origen</th>
+                                        <th>Destino</th>
+                                        <th>Distancia</th>
+                                        <th>Tiempo Est.</th>
+                                        <th>Observaciones</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tabla-rutas"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-programaciones" class="tab-contenido">
+                <div class="grid-modulo">
+                    <div class="card">
+                        <h3 id="titulo-form-programacion">Programar Viaje</h3>
+                        <form id="form-programacion">
+                            <input type="hidden" id="prog-id">
+                            <div class="campo">
+                                <label>Conductor *</label>
+                                <select id="prog-conductor" required></select>
+                            </div>
+                            <div class="campo">
+                                <label>Vehículo *</label>
+                                <select id="prog-vehiculo" required></select>
+                            </div>
+                            <div class="campo">
+                                <label>Ruta *</label>
+                                <select id="prog-ruta" required></select>
+                            </div>
+                            <div class="campo">
+                                <label>Fecha de Salida *</label>
+                                <input type="date" id="prog-fecha-salida" required>
+                            </div>
+                            <div class="campo">
+                                <label>Hora de Salida *</label>
+                                <input type="time" id="prog-hora-salida" required>
+                            </div>
+                            <div class="campo">
+                                <label>Fecha Estimada de Llegada *</label>
+                                <input type="date" id="prog-fecha-llegada" required>
+                            </div>
+                            <div class="campo">
+                                <label>Estado</label>
+                                <select id="prog-estado">
+                                    <option value="programado">Programado</option>
+                                    <option value="en_transito">En tránsito</option>
+                                    <option value="retrasado">Retrasado</option>
+                                    <option value="finalizado">Finalizado</option>
+                                    <option value="cancelado">Cancelado</option>
+                                </select>
+                            </div>
+                            <div class="campo">
+                                <label>Observaciones</label>
+                                <textarea id="prog-observaciones" rows="2"></textarea>
+                            </div>
+                            <div class="acciones-form">
+                                <button type="submit" class="btn btn-primario">Guardar</button>
+                                <button type="button" id="btn-cancelar-prog" class="btn btn-secundario oculto">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <div class="cabecera-tabla">
+                            <h3>Viajes Programados</h3>
+                            <select id="filtro-prog-estado">
+                                <option value="">Todos los estados</option>
+                                <option value="programado">Programado</option>
+                                <option value="en_transito">En tránsito</option>
+                                <option value="retrasado">Retrasado</option>
+                                <option value="finalizado">Finalizado</option>
+                                <option value="cancelado">Cancelado</option>
+                            </select>
+                        </div>
+                        <div class="tabla-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Conductor</th>
+                                        <th>Vehículo</th>
+                                        <th>Ruta</th>
+                                        <th>Salida</th>
+                                        <th>Llegada Est.</th>
+                                        <th>Estado</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tabla-programaciones"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-seguimientos" class="tab-contenido">
+                <div class="grid-modulo">
+                    <div class="card">
+                        <h3 id="titulo-form-seguimiento">Registrar Seguimiento</h3>
+                        <form id="form-seguimiento">
+                            <input type="hidden" id="seg-id">
+                            <div class="campo">
+                                <label>Viaje Programado *</label>
+                                <select id="seg-viaje" required></select>
+                            </div>
+                            <div class="campo">
+                                <label>Fecha *</label>
+                                <input type="date" id="seg-fecha" required>
+                            </div>
+                            <div class="campo">
+                                <label>Hora *</label>
+                                <input type="time" id="seg-hora" required>
+                            </div>
+                            <div class="campo">
+                                <label>Estado del Viaje *</label>
+                                <select id="seg-estado" required>
+                                    <option value="programado">Programado</option>
+                                    <option value="en_transito">En tránsito</option>
+                                    <option value="retrasado">Retrasado</option>
+                                    <option value="finalizado">Finalizado</option>
+                                    <option value="cancelado">Cancelado</option>
+                                </select>
+                            </div>
+                            <div class="campo">
+                                <label>Novedad / Reporte</label>
+                                <textarea id="seg-novedad" rows="3" ></textarea>
+                            </div>
+                            <div class="acciones-form">
+                                <button type="submit" class="btn btn-primario">Registrar</button>
+                                <button type="button" id="btn-cancelar-seg" class="btn btn-secundario oculto">Cancelar</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <div class="cabecera-tabla">
+                            <h3>Historial de Seguimiento</h3>
+                            <select id="filtro-seg-viaje">
+                                <option value="">Todos los viajes</option>
+                            </select>
+                        </div>
+                        <div class="tabla-responsive">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Viaje ID</th>
+                                        <th>Fecha</th>
+                                        <th>Hora</th>
+                                        <th>Estado</th>
+                                        <th>Novedad</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tabla-seguimientos"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </section>
+
+    <script src="js/config.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/conductores.js"></script>
+    <script src="js/vehiculos.js"></script>
+    <script src="js/rutas.js"></script>
+    <script src="js/viajes.js"></script>
+</body>
+</html>
