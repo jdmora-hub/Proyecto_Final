@@ -54,35 +54,35 @@
                         <form id="form-conductor">
                             <input type="hidden" id="conductor-id">
                             <div class="campo">
-                                <label>Nombres *</label>
+                                <label>Nombres </label>
                                 <input type="text" id="conductor-nombres" required>
                             </div>
                             <div class="campo">
-                                <label>Apellidos *</label>
+                                <label>Apellidos </label>
                                 <input type="text" id="conductor-apellidos" required>
                             </div>
                             <div class="campo">
-                                <label>Documento *</label>
+                                <label>Documento </label>
                                 <input type="text" id="conductor-documento" required>
                             </div>
                             <div class="campo">
-                                <label>Teléfono *</label>
+                                <label>Teléfono </label>
                                 <input type="text" id="conductor-telefono" required>
                             </div>
                             <div class="campo">
-                                <label>Correo *</label>
+                                <label>Correo </label>
                                 <input type="email" id="conductor-correo" required>
                             </div>
                             <div class="campo">
-                                <label>Número de Licencia *</label>
+                                <label>Número de Licencia </label>
                                 <input type="text" id="conductor-licencia" required>
                             </div>
                             <div class="campo">
-                                <label>Categoría de Licencia *</label>
+                                <label>Categoría de Licencia </label>
                                 <input type="text" id="conductor-categoria" required>
                             </div>
                             <div class="campo">
-                                <label>Vencimiento de Licencia *</label>
+                                <label>Vencimiento de Licencia </label>
                                 <input type="date" id="conductor-vencimiento" required>
                             </div>
                             <div class="campo">
@@ -103,7 +103,10 @@
                     <div class="card">
                         <div class="cabecera-tabla">
                             <h3>Lista de Conductores</h3>
-                            <input type="text" id="filtro-conductor" placeholder="Buscar por documento o nombre">
+                            <div class="buscador-grupo">
+                              <input type="text" id="filtro-conductor" placeholder="Buscar por documento o nombre">
+                              <button type="button" id="btn-buscar-conductor" class="btn btn-primario">Buscar</button>
+                            </div>
                         </div>
                         <div class="tabla-responsive">
                             <table>
@@ -132,23 +135,23 @@
                         <form id="form-vehiculo">
                             <input type="hidden" id="vehiculo-id">
                             <div class="campo">
-                                <label>Placa *</label>
+                                <label>Placa </label>
                                 <input type="text" id="vehiculo-placa" required>
                             </div>
                             <div class="campo">
-                                <label>Tipo de Vehículo *</label>
+                                <label>Tipo de Vehículo </label>
                                 <input type="text" id="vehiculo-tipo" required>
                             </div>
                             <div class="campo">
-                                <label>Capacidad de Carga (kg) *</label>
+                                <label>Capacidad de Carga (kg) </label>
                                 <input type="number" step="0.01" min="0.01" id="vehiculo-capacidad" required>
                             </div>
                             <div class="campo">
-                                <label>Marca *</label>
+                                <label>Marca </label>
                                 <input type="text" id="vehiculo-marca" required>
                             </div>
                             <div class="campo">
-                                <label>Modelo *</label>
+                                <label>Modelo </label>
                                 <input type="text" id="vehiculo-modelo" required>
                             </div>
                             <div class="campo">
@@ -170,7 +173,10 @@
                     <div class="card">
                         <div class="cabecera-tabla">
                             <h3>Flota de Vehículos</h3>
-                            <input type="text" id="filtro-vehiculo" placeholder="Buscar por placa o estado">
+                            <div class="buscador-grupo">
+                              <input type="text" id="filtro-vehiculo" placeholder="Buscar por placa o estado">
+                              <button type="button" id="btn-buscar-vehiculo" class="btn btn-primario">Buscar</button>
+                            </div>
                         </div>
                         <div class="tabla-responsive">
                             <table>
@@ -199,19 +205,19 @@
                         <form id="form-ruta">
                             <input type="hidden" id="ruta-id">
                             <div class="campo">
-                                <label>Ciudad Origen *</label>
+                                <label>Ciudad Origen </label>
                                 <input type="text" id="ruta-origen" required>
                             </div>
                             <div class="campo">
-                                <label>Ciudad Destino *</label>
+                                <label>Ciudad Destino </label>
                                 <input type="text" id="ruta-destino" required>
                             </div>
                             <div class="campo">
-                                <label>Distancia (km) *</label>
+                                <label>Distancia (km) </label>
                                 <input type="number" step="0.01" min="0.01" id="ruta-distancia" required>
                             </div>
                             <div class="campo">
-                                <label>Tiempo Estimado *</label>
+                                <label>Tiempo Estimado </label>
                                 <input type="text" id="ruta-tiempo" placeholder="Ej: 4 horas 30 min" required>
                             </div>
                             <div class="campo">
@@ -228,7 +234,10 @@
                     <div class="card">
                         <div class="cabecera-tabla">
                             <h3>Rutas Registradas</h3>
-                            <input type="text" id="filtro-ruta" placeholder="Buscar por origen o destino">
+                            <div class="buscador-grupo">
+                              <input type="text" id="filtro-ruta" placeholder="Buscar por origen o destino...">
+                              <button type="button" id="btn-buscar-ruta" class="btn btn-primario">Buscar</button>
+                            </div>
                         </div>
                         <div class="tabla-responsive">
                             <table>
@@ -257,27 +266,27 @@
                         <form id="form-programacion">
                             <input type="hidden" id="prog-id">
                             <div class="campo">
-                                <label>Conductor *</label>
+                                <label>Conductor </label>
                                 <select id="prog-conductor" required></select>
                             </div>
                             <div class="campo">
-                                <label>Vehículo *</label>
+                                <label>Vehículo </label>
                                 <select id="prog-vehiculo" required></select>
                             </div>
                             <div class="campo">
-                                <label>Ruta *</label>
+                                <label>Ruta </label>
                                 <select id="prog-ruta" required></select>
                             </div>
                             <div class="campo">
-                                <label>Fecha de Salida *</label>
+                                <label>Fecha de Salida </label>
                                 <input type="date" id="prog-fecha-salida" required>
                             </div>
                             <div class="campo">
-                                <label>Hora de Salida *</label>
+                                <label>Hora de Salida </label>
                                 <input type="time" id="prog-hora-salida" required>
                             </div>
                             <div class="campo">
-                                <label>Fecha Estimada de Llegada *</label>
+                                <label>Fecha Estimada de Llegada </label>
                                 <input type="date" id="prog-fecha-llegada" required>
                             </div>
                             <div class="campo">
@@ -341,19 +350,19 @@
                         <form id="form-seguimiento">
                             <input type="hidden" id="seg-id">
                             <div class="campo">
-                                <label>Viaje Programado *</label>
+                                <label>Viaje Programado </label>
                                 <select id="seg-viaje" required></select>
                             </div>
                             <div class="campo">
-                                <label>Fecha *</label>
+                                <label>Fecha </label>
                                 <input type="date" id="seg-fecha" required>
                             </div>
                             <div class="campo">
-                                <label>Hora *</label>
+                                <label>Hora </label>
                                 <input type="time" id="seg-hora" required>
                             </div>
                             <div class="campo">
-                                <label>Estado del Viaje *</label>
+                                <label>Estado del Viaje </label>
                                 <select id="seg-estado" required>
                                     <option value="programado">Programado</option>
                                     <option value="en_transito">En tránsito</option>

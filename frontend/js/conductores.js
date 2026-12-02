@@ -115,12 +115,17 @@ function resetFormConductor() {
 
 document.getElementById('btn-cancelar-conductor').addEventListener('click', resetFormConductor);
 
-document.getElementById('filtro-conductor').addEventListener('input', (e) => {
-    const q = e.target.value.toLowerCase();
+function filtrarConductores() {
+    const q = document.getElementById('filtro-conductor').value.toLowerCase().trim();
     const filtrados = listaConductores.filter(c =>
         c.nombres.toLowerCase().includes(q) ||
         c.apellidos.toLowerCase().includes(q) ||
         c.documento.toLowerCase().includes(q)
     );
     renderizarConductores(filtrados);
+}
+
+document.getElementById('btn-buscar-conductor').addEventListener('click', filtrarConductores);
+document.getElementById('filtro-conductor').addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') filtrarConductores();
 });

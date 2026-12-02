@@ -79,7 +79,7 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
 function mostrarVistaPanel(usuario) {
     document.getElementById('vista-login').classList.add('oculto');
     document.getElementById('vista-panel').classList.remove('oculto');
-    document.getElementById('info-usuario').textContent = `${usuario.nombre || usuario.usuario} (${usuario.rol || 'usuario'})`;
+    document.getElementById('info-usuario').textContent = usuario.nombre || usuario.usuario;
 
     cargarConductores();
     cargarVehiculos();
