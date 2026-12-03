@@ -2,8 +2,7 @@
 
 namespace Illuminate\Database;
 
-use Illuminate\Contracts\Database\Query\Expression;
-use Illuminate\Support\Collection;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Traits\Macroable;
 use RuntimeException;
 
@@ -12,76 +11,46 @@ abstract class Grammar
     use Macroable;
 
     /**
-     * The connection used for escaping values.
+     * The grammar table prefix.
      *
-     * @var \Illuminate\Database\Connection
+     * @var string
      */
-    protected $connection;
-
-    /**
-     * Create a new grammar instance.
-     *
-     * @param  \Illuminate\Database\Connection  $connection
-     */
-    public function __construct(Connection $connection)
-    {
-        $this->connection = $connection;
-    }
+    protected $tablePrefix = '';
 
     /**
      * Wrap an array of values.
      *
-     * @param  array<\Illuminate\Contracts\Database\Query\Expression|string>  $values
-     * @return array<string>
+     * @param  array  $values
+     * @return array
      */
     public function wrapArray(array $values)
     {
-        return array_map($this->wrap(...), $values);
+        return array_map([$this, 'wrap'], $values);
     }
 
     /**
      * Wrap a table in keyword identifiers.
      *
-     * @param  \Illuminate\Contracts\Database\Query\Expression|string  $table
-     * @param  string|null  $prefix
+     * @param  \Illuminate\Database\Query\Expression|string  $table
      * @return string
      */
-    public function wrapTable($table, $prefix = null)
+    public function wrapTable($table)
     {
-        if ($this->isExpression($table)) {
-            return $this->getValue($table);
+        if (! $this->isExpression($table)) {
+            return $this->wrap($this->tablePrefix.$table, true);
         }
 
-        $prefix ??= $this->connection->getTablePrefix();
-
-        // If the table being wrapped has an alias we'll need to separate the pieces
-        // so we can prefix the table and then wrap each of the segments on their
-        // own and then join these both back together using the "as" connector.
-        if (stripos($table, ' as ') !== false) {
-            return $this->wrapAliasedTable($table, $prefix);
-        }
-
-        // If the table being wrapped has a custom schema name specified, we need to
-        // prefix the last segment as the table name then wrap each segment alone
-        // and eventually join them both back together using the dot connector.
-        if (str_contains($table, '.')) {
-            $table = substr_replace($table, '.'.$prefix, strrpos($table, '.'), 1);
-
-            return (new Collection(explode('.', $table)))
-                ->map($this->wrapValue(...))
-                ->implode('.');
-        }
-
-        return $this->wrapValue($prefix.$table);
+        return $this->getValue($table);
     }
 
     /**
      * Wrap a value in keyword identifiers.
      *
-     * @param  \Illuminate\Contracts\Database\Query\Expression|string  $value
+     * @param  \Illuminate\Database\Query\Expression|string  $value
+     * @param  bool  $prefixAlias
      * @return string
      */
-    public function wrap($value)
+    public function wrap($value, $prefixAlias = false)
     {
         if ($this->isExpression($value)) {
             return $this->getValue($value);
@@ -91,7 +60,7 @@ abstract class Grammar
         // the pieces so we can wrap each of the segments of the expression on its
         // own, and then join these both back together using the "as" connector.
         if (stripos($value, ' as ') !== false) {
-            return $this->wrapAliasedValue($value);
+            return $this->wrapAliasedValue($value, $prefixAlias);
         }
 
         // If the given value is a JSON selector we will wrap it differently than a
@@ -108,43 +77,35 @@ abstract class Grammar
      * Wrap a value that has an alias.
      *
      * @param  string  $value
+     * @param  bool  $prefixAlias
      * @return string
      */
-    protected function wrapAliasedValue($value)
+    protected function wrapAliasedValue($value, $prefixAlias = false)
     {
         $segments = preg_split('/\s+as\s+/i', $value);
+
+        // If we are wrapping a table we need to prefix the alias with the table prefix
+        // as well in order to generate proper syntax. If this is a column of course
+        // no prefix is necessary. The condition will be true when from wrapTable.
+        if ($prefixAlias) {
+            $segments[1] = $this->tablePrefix.$segments[1];
+        }
 
         return $this->wrap($segments[0]).' as '.$this->wrapValue($segments[1]);
     }
 
     /**
-     * Wrap a table that has an alias.
-     *
-     * @param  string  $value
-     * @param  string|null  $prefix
-     * @return string
-     */
-    protected function wrapAliasedTable($value, $prefix = null)
-    {
-        $segments = preg_split('/\s+as\s+/i', $value);
-
-        $prefix ??= $this->connection->getTablePrefix();
-
-        return $this->wrapTable($segments[0], $prefix).' as '.$this->wrapValue($prefix.$segments[1]);
-    }
-
-    /**
      * Wrap the given value segments.
      *
-     * @param  list<string>  $segments
+     * @param  array  $segments
      * @return string
      */
     protected function wrapSegments($segments)
     {
-        return (new Collection($segments))->map(function ($segment, $key) use ($segments) {
+        return collect($segments)->map(function ($segment, $key) use ($segments) {
             return $key == 0 && count($segments) > 1
-                ? $this->wrapTable($segment)
-                : $this->wrapValue($segment);
+                            ? $this->wrapTable($segment)
+                            : $this->wrapValue($segment);
         })->implode('.');
     }
 
@@ -190,23 +151,23 @@ abstract class Grammar
     /**
      * Convert an array of column names into a delimited string.
      *
-     * @param  array<\Illuminate\Contracts\Database\Query\Expression|string>  $columns
+     * @param  array  $columns
      * @return string
      */
     public function columnize(array $columns)
     {
-        return implode(', ', array_map($this->wrap(...), $columns));
+        return implode(', ', array_map([$this, 'wrap'], $columns));
     }
 
     /**
      * Create query parameter place-holders for an array.
      *
-     * @param  array<mixed>  $values
+     * @param  array  $values
      * @return string
      */
     public function parameterize(array $values)
     {
-        return implode(', ', array_map($this->parameter(...), $values));
+        return implode(', ', array_map([$this, 'parameter'], $values));
     }
 
     /**
@@ -223,7 +184,7 @@ abstract class Grammar
     /**
      * Quote the given string literal.
      *
-     * @param  string|array<string>  $value
+     * @param  string|array  $value
      * @return string
      */
     public function quoteString($value)
@@ -233,18 +194,6 @@ abstract class Grammar
         }
 
         return "'$value'";
-    }
-
-    /**
-     * Escapes a value for safe SQL embedding.
-     *
-     * @param  string|float|int|bool|null  $value
-     * @param  bool  $binary
-     * @return string
-     */
-    public function escape($value, $binary = false)
-    {
-        return $this->connection->escape($value, $binary);
     }
 
     /**
@@ -259,18 +208,14 @@ abstract class Grammar
     }
 
     /**
-     * Transforms expressions to their scalar types.
+     * Get the value of a raw expression.
      *
-     * @param  \Illuminate\Contracts\Database\Query\Expression|string|int|float  $expression
-     * @return string|int|float
+     * @param  \Illuminate\Database\Query\Expression  $expression
+     * @return mixed
      */
     public function getValue($expression)
     {
-        if ($this->isExpression($expression)) {
-            return $this->getValue($expression->getValue($this));
-        }
-
-        return $expression;
+        return $expression->getValue();
     }
 
     /**
@@ -286,26 +231,22 @@ abstract class Grammar
     /**
      * Get the grammar's table prefix.
      *
-     * @deprecated Use DB::getTablePrefix()
-     *
      * @return string
      */
     public function getTablePrefix()
     {
-        return $this->connection->getTablePrefix();
+        return $this->tablePrefix;
     }
 
     /**
      * Set the grammar's table prefix.
-     *
-     * @deprecated Use DB::setTablePrefix()
      *
      * @param  string  $prefix
      * @return $this
      */
     public function setTablePrefix($prefix)
     {
-        $this->connection->setTablePrefix($prefix);
+        $this->tablePrefix = $prefix;
 
         return $this;
     }

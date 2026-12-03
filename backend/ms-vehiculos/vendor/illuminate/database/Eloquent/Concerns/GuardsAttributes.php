@@ -2,21 +2,19 @@
 
 namespace Illuminate\Database\Eloquent\Concerns;
 
-use Illuminate\Support\Str;
-
 trait GuardsAttributes
 {
     /**
      * The attributes that are mass assignable.
      *
-     * @var array<int, string>
+     * @var array<string>
      */
     protected $fillable = [];
 
     /**
      * The attributes that aren't mass assignable.
      *
-     * @var array<string>
+     * @var array<string>|bool
      */
     protected $guarded = ['*'];
 
@@ -30,7 +28,7 @@ trait GuardsAttributes
     /**
      * The actual columns that exist on the database and can be guarded.
      *
-     * @var array<class-string,list<string>>
+     * @var array<string>
      */
     protected static $guardableColumns = [];
 
@@ -65,7 +63,7 @@ trait GuardsAttributes
      */
     public function mergeFillable(array $fillable)
     {
-        $this->fillable = array_values(array_unique(array_merge($this->fillable, $fillable)));
+        $this->fillable = array_merge($this->fillable, $fillable);
 
         return $this;
     }
@@ -77,9 +75,9 @@ trait GuardsAttributes
      */
     public function getGuarded()
     {
-        return self::$unguarded === true
-            ? []
-            : $this->guarded;
+        return $this->guarded === false
+                    ? []
+                    : $this->guarded;
     }
 
     /**
@@ -103,7 +101,7 @@ trait GuardsAttributes
      */
     public function mergeGuarded(array $guarded)
     {
-        $this->guarded = array_values(array_unique(array_merge($this->guarded, $guarded)));
+        $this->guarded = array_merge($this->guarded, $guarded);
 
         return $this;
     }
@@ -142,10 +140,8 @@ trait GuardsAttributes
     /**
      * Run the given callable while being unguarded.
      *
-     * @template TReturn
-     *
-     * @param  callable(): TReturn  $callback
-     * @return TReturn
+     * @param  callable  $callback
+     * @return mixed
      */
     public static function unguarded(callable $callback)
     {
@@ -205,25 +201,9 @@ trait GuardsAttributes
             return false;
         }
 
-        if ($this->getGuarded() == ['*']) {
-            return true;
-        }
-
-        // Normalize the key to match against guarded list by using the same
-        // normalization applied in attribute resolution paths (studly/camel).
-        // This prevents bypass via alternate spellings like 'is-admin' vs 'is_admin'.
-        $normalizedKey = Str::studly($key);
-
-        foreach ($this->getGuarded() as $guardedKey) {
-            // Compare both the raw key (for backward compatibility with exact matches)
-            // and the normalized key (to prevent bypass via delimiter/case variations).
-            if (preg_match('/^'.preg_quote($key, '/').'$/i', $guardedKey) ||
-                preg_match('/^'.preg_quote($normalizedKey, '/').'$/i', Str::studly($guardedKey))) {
-                return true;
-            }
-        }
-
-        return ! $this->isGuardableColumn($key);
+        return $this->getGuarded() == ['*'] ||
+               ! empty(preg_grep('/^'.preg_quote($key, '/').'$/i', $this->getGuarded())) ||
+               ! $this->isGuardableColumn($key);
     }
 
     /**
@@ -234,19 +214,14 @@ trait GuardsAttributes
      */
     protected function isGuardableColumn($key)
     {
-        if ($this->hasSetMutator($key) || $this->hasAttributeSetMutator($key) || $this->isClassCastable($key)) {
-            return true;
-        }
-
         if (! isset(static::$guardableColumns[get_class($this)])) {
             $columns = $this->getConnection()
-                ->getSchemaBuilder()
-                ->getColumnListing($this->getTable());
+                        ->getSchemaBuilder()
+                        ->getColumnListing($this->getTable());
 
             if (empty($columns)) {
                 return true;
             }
-
             static::$guardableColumns[get_class($this)] = $columns;
         }
 
@@ -266,8 +241,8 @@ trait GuardsAttributes
     /**
      * Get the fillable attributes of a given array.
      *
-     * @param  array<string, mixed>  $attributes
-     * @return array<string, mixed>
+     * @param  array  $attributes
+     * @return array
      */
     protected function fillableFromArray(array $attributes)
     {

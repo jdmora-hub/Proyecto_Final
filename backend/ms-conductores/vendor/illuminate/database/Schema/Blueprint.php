@@ -2,32 +2,18 @@
 
 namespace Illuminate\Database\Schema;
 
+use BadMethodCallException;
 use Closure;
 use Illuminate\Database\Connection;
-use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Schema\Grammars\Grammar;
-use Illuminate\Database\Schema\Grammars\MySqlGrammar;
-use Illuminate\Database\Schema\Grammars\SQLiteGrammar;
-use Illuminate\Support\Collection;
+use Illuminate\Database\SQLiteConnection;
 use Illuminate\Support\Fluent;
 use Illuminate\Support\Traits\Macroable;
-
-use function Illuminate\Support\enum_value;
 
 class Blueprint
 {
     use Macroable;
-
-    /**
-     * The database connection instance.
-     */
-    protected Connection $connection;
-
-    /**
-     * The schema grammar instance.
-     */
-    protected Grammar $grammar;
 
     /**
      * The table the blueprint describes.
@@ -35,6 +21,13 @@ class Blueprint
      * @var string
      */
     protected $table;
+
+    /**
+     * The prefix of the table.
+     *
+     * @var string
+     */
+    protected $prefix;
 
     /**
      * The columns that should be added to the table.
@@ -86,24 +79,17 @@ class Blueprint
     public $after;
 
     /**
-     * The blueprint state instance.
-     *
-     * @var \Illuminate\Database\Schema\BlueprintState|null
-     */
-    protected $state;
-
-    /**
      * Create a new schema blueprint.
      *
-     * @param  \Illuminate\Database\Connection  $connection
      * @param  string  $table
-     * @param  (\Closure(self): void)|null  $callback
+     * @param  \Closure|null  $callback
+     * @param  string  $prefix
+     * @return void
      */
-    public function __construct(Connection $connection, $table, ?Closure $callback = null)
+    public function __construct($table, Closure $callback = null, $prefix = '')
     {
-        $this->connection = $connection;
-        $this->grammar = $connection->getSchemaGrammar();
         $this->table = $table;
+        $this->prefix = $prefix;
 
         if (! is_null($callback)) {
             $callback($this);
@@ -113,44 +99,40 @@ class Blueprint
     /**
      * Execute the blueprint against the database.
      *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  \Illuminate\Database\Schema\Grammars\Grammar  $grammar
      * @return void
      */
-    public function build()
+    public function build(Connection $connection, Grammar $grammar)
     {
-        foreach ($this->toSql() as $statement) {
-            $this->connection->statement($statement);
+        foreach ($this->toSql($connection, $grammar) as $statement) {
+            $connection->statement($statement);
         }
     }
 
     /**
      * Get the raw SQL statements for the blueprint.
      *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  \Illuminate\Database\Schema\Grammars\Grammar  $grammar
      * @return array
      */
-    public function toSql()
+    public function toSql(Connection $connection, Grammar $grammar)
     {
-        $this->addImpliedCommands();
+        $this->addImpliedCommands($grammar);
 
         $statements = [];
 
         // Each type of command has a corresponding compiler function on the schema
         // grammar which is used to build the necessary SQL statements to build
         // the blueprint element, so we'll just call that compilers function.
-        $this->ensureCommandsAreValid();
+        $this->ensureCommandsAreValid($connection);
 
         foreach ($this->commands as $command) {
-            if ($command->shouldBeSkipped) {
-                continue;
-            }
-
             $method = 'compile'.ucfirst($command->name);
 
-            if (method_exists($this->grammar, $method) || $this->grammar::hasMacro($method)) {
-                if ($this->hasState()) {
-                    $this->state->update($command);
-                }
-
-                if (! is_null($sql = $this->grammar->$method($this, $command))) {
+            if (method_exists($grammar, $method) || $grammar::hasMacro($method)) {
+                if (! is_null($sql = $grammar->$method($this, $command, $connection))) {
                     $statements = array_merge($statements, (array) $sql);
                 }
             }
@@ -162,49 +144,61 @@ class Blueprint
     /**
      * Ensure the commands on the blueprint are valid for the connection type.
      *
+     * @param  \Illuminate\Database\Connection  $connection
      * @return void
      *
      * @throws \BadMethodCallException
      */
-    protected function ensureCommandsAreValid()
+    protected function ensureCommandsAreValid(Connection $connection)
     {
-        //
+        if ($connection instanceof SQLiteConnection) {
+            if ($this->commandsNamed(['dropColumn', 'renameColumn'])->count() > 1
+                && ! $connection->usingNativeSchemaOperations()) {
+                throw new BadMethodCallException(
+                    "SQLite doesn't support multiple calls to dropColumn / renameColumn in a single modification."
+                );
+            }
+
+            if ($this->commandsNamed(['dropForeign'])->count() > 0) {
+                throw new BadMethodCallException(
+                    "SQLite doesn't support dropping foreign keys (you would need to re-create the table)."
+                );
+            }
+        }
     }
 
     /**
      * Get all of the commands matching the given names.
-     *
-     * @deprecated Will be removed in a future Laravel version.
      *
      * @param  array  $names
      * @return \Illuminate\Support\Collection
      */
     protected function commandsNamed(array $names)
     {
-        return (new Collection($this->commands))
-            ->filter(fn ($command) => in_array($command->name, $names));
+        return collect($this->commands)->filter(function ($command) use ($names) {
+            return in_array($command->name, $names);
+        });
     }
 
     /**
      * Add the commands that are implied by the blueprint's state.
      *
+     * @param  \Illuminate\Database\Schema\Grammars\Grammar  $grammar
      * @return void
      */
-    protected function addImpliedCommands()
+    protected function addImpliedCommands(Grammar $grammar)
     {
-        $this->addFluentIndexes();
-        $this->addFluentCommands();
-
-        if (! $this->creating()) {
-            $this->commands = array_map(
-                fn ($command) => $command instanceof ColumnDefinition
-                    ? $this->createCommand($command->change ? 'change' : 'add', ['column' => $command])
-                    : $command,
-                $this->commands
-            );
-
-            $this->addAlterCommands();
+        if (count($this->getAddedColumns()) > 0 && ! $this->creating()) {
+            array_unshift($this->commands, $this->createCommand('add'));
         }
+
+        if (count($this->getChangedColumns()) > 0 && ! $this->creating()) {
+            array_unshift($this->commands, $this->createCommand('change'));
+        }
+
+        $this->addFluentIndexes();
+
+        $this->addFluentCommands($grammar);
     }
 
     /**
@@ -215,23 +209,12 @@ class Blueprint
     protected function addFluentIndexes()
     {
         foreach ($this->columns as $column) {
-            foreach (['primary', 'unique', 'index', 'fulltext', 'fullText', 'spatialIndex', 'vectorIndex'] as $index) {
-                // If the column is supposed to be changed to an auto increment column and
-                // the specified index is primary, there is no need to add a command on
-                // MySQL, as it will be handled during the column definition instead.
-                if ($index === 'primary' && $column->autoIncrement && $column->change && $this->grammar instanceof MySqlGrammar) {
-                    continue 2;
-                }
-
+            foreach (['primary', 'unique', 'index', 'fulltext', 'fullText', 'spatialIndex'] as $index) {
                 // If the index has been specified on the given column, but is simply equal
                 // to "true" (boolean), no name has been specified for this index so the
                 // index method can be called without a name and it will generate one.
                 if ($column->{$index} === true) {
-                    $indexMethod = $index === 'index' && $column->type === 'vector'
-                        ? 'vectorIndex'
-                        : $index;
-
-                    $this->{$indexMethod}($column->name);
+                    $this->{$index}($column->name);
                     $column->{$index} = null;
 
                     continue 2;
@@ -251,11 +234,7 @@ class Blueprint
                 // value, we'll go ahead and call the index method and pass the name for
                 // the index since the developer specified the explicit name for this.
                 elseif (isset($column->{$index})) {
-                    $indexMethod = $index === 'index' && $column->type === 'vector'
-                        ? 'vectorIndex'
-                        : $index;
-
-                    $this->{$indexMethod}($column->name, $column->{$index});
+                    $this->{$index}($column->name, $column->{$index});
                     $column->{$index} = null;
 
                     continue 2;
@@ -267,55 +246,26 @@ class Blueprint
     /**
      * Add the fluent commands specified on any columns.
      *
+     * @param  \Illuminate\Database\Schema\Grammars\Grammar  $grammar
      * @return void
      */
-    public function addFluentCommands()
+    public function addFluentCommands(Grammar $grammar)
     {
         foreach ($this->columns as $column) {
-            foreach ($this->grammar->getFluentCommands() as $commandName) {
-                $this->addCommand($commandName, compact('column'));
+            foreach ($grammar->getFluentCommands() as $commandName) {
+                $attributeName = lcfirst($commandName);
+
+                if (! isset($column->{$attributeName})) {
+                    continue;
+                }
+
+                $value = $column->{$attributeName};
+
+                $this->addCommand(
+                    $commandName, compact('value', 'column')
+                );
             }
         }
-    }
-
-    /**
-     * Add the alter commands if whenever needed.
-     *
-     * @return void
-     */
-    public function addAlterCommands()
-    {
-        if (! $this->grammar instanceof SQLiteGrammar) {
-            return;
-        }
-
-        $alterCommands = $this->grammar->getAlterCommands();
-
-        [$commands, $lastCommandWasAlter, $hasAlterCommand] = [
-            [], false, false,
-        ];
-
-        foreach ($this->commands as $command) {
-            if (in_array($command->name, $alterCommands)) {
-                $hasAlterCommand = true;
-                $lastCommandWasAlter = true;
-            } elseif ($lastCommandWasAlter) {
-                $commands[] = $this->createCommand('alter');
-                $lastCommandWasAlter = false;
-            }
-
-            $commands[] = $command;
-        }
-
-        if ($lastCommandWasAlter) {
-            $commands[] = $this->createCommand('alter');
-        }
-
-        if ($hasAlterCommand) {
-            $this->state = new BlueprintState($this, $this->connection);
-        }
-
-        $this->commands = $commands;
     }
 
     /**
@@ -325,8 +275,9 @@ class Blueprint
      */
     public function creating()
     {
-        return (new Collection($this->commands))
-            ->contains(fn ($command) => ! $command instanceof ColumnDefinition && $command->name === 'create');
+        return collect($this->commands)->contains(function ($command) {
+            return $command->name === 'create';
+        });
     }
 
     /**
@@ -337,49 +288,6 @@ class Blueprint
     public function create()
     {
         return $this->addCommand('create');
-    }
-
-    /**
-     * Specify the storage engine that should be used for the table.
-     *
-     * @param  string  $engine
-     * @return void
-     */
-    public function engine($engine)
-    {
-        $this->engine = $engine;
-    }
-
-    /**
-     * Specify that the InnoDB storage engine should be used for the table (MySQL only).
-     *
-     * @return void
-     */
-    public function innoDb()
-    {
-        $this->engine('InnoDB');
-    }
-
-    /**
-     * Specify the character set that should be used for the table.
-     *
-     * @param  string  $charset
-     * @return void
-     */
-    public function charset($charset)
-    {
-        $this->charset = $charset;
-    }
-
-    /**
-     * Specify the collation that should be used for the table.
-     *
-     * @param  string  $collation
-     * @return void
-     */
-    public function collation($collation)
-    {
-        $this->collation = $collation;
     }
 
     /**
@@ -415,7 +323,7 @@ class Blueprint
     /**
      * Indicate that the given columns should be dropped.
      *
-     * @param  mixed  $columns
+     * @param  array|mixed  $columns
      * @return \Illuminate\Support\Fluent
      */
     public function dropColumn($columns)
@@ -529,7 +437,7 @@ class Blueprint
             $model = new $model;
         }
 
-        return $this->dropColumn($column ?: $model->getForeignKey());
+        return $this->dropForeign([$column ?: $model->getForeignKey()]);
     }
 
     /**
@@ -677,7 +585,7 @@ class Blueprint
     }
 
     /**
-     * Specify a fulltext index for the table.
+     * Specify an fulltext for the table.
      *
      * @param  string|array  $columns
      * @param  string|null  $name
@@ -694,24 +602,11 @@ class Blueprint
      *
      * @param  string|array  $columns
      * @param  string|null  $name
-     * @param  string|null  $operatorClass
      * @return \Illuminate\Database\Schema\IndexDefinition
      */
-    public function spatialIndex($columns, $name = null, $operatorClass = null)
+    public function spatialIndex($columns, $name = null)
     {
-        return $this->indexCommand('spatialIndex', $columns, $name, null, $operatorClass);
-    }
-
-    /**
-     * Specify a vector index for the table.
-     *
-     * @param  string  $column
-     * @param  string|null  $name
-     * @return \Illuminate\Database\Schema\IndexDefinition
-     */
-    public function vectorIndex($column, $name = null)
-    {
-        return $this->indexCommand('vectorIndex', $column, $name, 'hnsw', 'vector_cosine_ops');
+        return $this->indexCommand('spatialIndex', $columns, $name);
     }
 
     /**
@@ -745,7 +640,7 @@ class Blueprint
     }
 
     /**
-     * Create a new auto-incrementing big integer column on the table (8-byte, 0 to 18,446,744,073,709,551,615).
+     * Create a new auto-incrementing big integer (8-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -756,7 +651,7 @@ class Blueprint
     }
 
     /**
-     * Create a new auto-incrementing integer column on the table (4-byte, 0 to 4,294,967,295).
+     * Create a new auto-incrementing integer (4-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -767,7 +662,7 @@ class Blueprint
     }
 
     /**
-     * Create a new auto-incrementing integer column on the table (4-byte, 0 to 4,294,967,295).
+     * Create a new auto-incrementing integer (4-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -778,7 +673,7 @@ class Blueprint
     }
 
     /**
-     * Create a new auto-incrementing tiny integer column on the table (1-byte, 0 to 255).
+     * Create a new auto-incrementing tiny integer (1-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -789,7 +684,7 @@ class Blueprint
     }
 
     /**
-     * Create a new auto-incrementing small integer column on the table (2-byte, 0 to 65,535).
+     * Create a new auto-incrementing small integer (2-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -800,7 +695,7 @@ class Blueprint
     }
 
     /**
-     * Create a new auto-incrementing medium integer column on the table (3-byte, 0 to 16,777,215).
+     * Create a new auto-incrementing medium integer (3-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -811,7 +706,7 @@ class Blueprint
     }
 
     /**
-     * Create a new auto-incrementing big integer column on the table (8-byte, 0 to 18,446,744,073,709,551,615).
+     * Create a new auto-incrementing big integer (8-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -850,7 +745,7 @@ class Blueprint
     }
 
     /**
-     * Create a new tiny text column on the table (up to 255 characters).
+     * Create a new tiny text column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -861,7 +756,7 @@ class Blueprint
     }
 
     /**
-     * Create a new text column on the table (up to 65,535 characters / ~64 KB).
+     * Create a new text column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -872,7 +767,7 @@ class Blueprint
     }
 
     /**
-     * Create a new medium text column on the table (up to 16,777,215 characters / ~16 MB).
+     * Create a new medium text column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -883,7 +778,7 @@ class Blueprint
     }
 
     /**
-     * Create a new long text column on the table (up to 4,294,967,295 characters / ~4 GB).
+     * Create a new long text column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ColumnDefinition
@@ -895,7 +790,6 @@ class Blueprint
 
     /**
      * Create a new integer (4-byte) column on the table.
-     * Range: -2,147,483,648 to 2,147,483,647 (signed) or 0 to 4,294,967,295 (unsigned).
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -909,7 +803,6 @@ class Blueprint
 
     /**
      * Create a new tiny integer (1-byte) column on the table.
-     * Range: -128 to 127 (signed) or 0 to 255 (unsigned).
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -923,7 +816,6 @@ class Blueprint
 
     /**
      * Create a new small integer (2-byte) column on the table.
-     * Range: -32,768 to 32,767 (signed) or 0 to 65,535 (unsigned).
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -937,7 +829,6 @@ class Blueprint
 
     /**
      * Create a new medium integer (3-byte) column on the table.
-     * Range: -8,388,608 to 8,388,607 (signed) or 0 to 16,777,215 (unsigned).
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -951,7 +842,6 @@ class Blueprint
 
     /**
      * Create a new big integer (8-byte) column on the table.
-     * Range: -9,223,372,036,854,775,808 to 9,223,372,036,854,775,807 (signed) or 0 to 18,446,744,073,709,551,615 (unsigned).
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -964,7 +854,7 @@ class Blueprint
     }
 
     /**
-     * Create a new unsigned integer column on the table (4-byte, 0 to 4,294,967,295).
+     * Create a new unsigned integer (4-byte) column on the table.
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -976,7 +866,7 @@ class Blueprint
     }
 
     /**
-     * Create a new unsigned tiny integer column on the table (1-byte, 0 to 255).
+     * Create a new unsigned tiny integer (1-byte) column on the table.
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -988,7 +878,7 @@ class Blueprint
     }
 
     /**
-     * Create a new unsigned small integer column on the table (2-byte, 0 to 65,535).
+     * Create a new unsigned small integer (2-byte) column on the table.
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -1000,7 +890,7 @@ class Blueprint
     }
 
     /**
-     * Create a new unsigned medium integer column on the table (3-byte, 0 to 16,777,215).
+     * Create a new unsigned medium integer (3-byte) column on the table.
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -1012,7 +902,7 @@ class Blueprint
     }
 
     /**
-     * Create a new unsigned big integer column on the table (8-byte, 0 to 18,446,744,073,709,551,615).
+     * Create a new unsigned big integer (8-byte) column on the table.
      *
      * @param  string  $column
      * @param  bool  $autoIncrement
@@ -1024,7 +914,7 @@ class Blueprint
     }
 
     /**
-     * Create a new unsigned big integer column on the table (8-byte, 0 to 18,446,744,073,709,551,615).
+     * Create a new unsigned big integer (8-byte) column on the table.
      *
      * @param  string  $column
      * @return \Illuminate\Database\Schema\ForeignIdColumnDefinition
@@ -1052,48 +942,37 @@ class Blueprint
             $model = new $model;
         }
 
-        $column = $column ?: $model->getForeignKey();
-
-        if ($model->getKeyType() === 'int') {
-            return $this->foreignId($column)
-                ->table($model->getTable())
-                ->referencesModelColumn($model->getKeyName());
-        }
-
-        $modelTraits = class_uses_recursive($model);
-
-        if (in_array(HasUlids::class, $modelTraits, true)) {
-            return $this->foreignUlid($column, 26)
-                ->table($model->getTable())
-                ->referencesModelColumn($model->getKeyName());
-        }
-
-        return $this->foreignUuid($column)
-            ->table($model->getTable())
-            ->referencesModelColumn($model->getKeyName());
+        return $model->getKeyType() === 'int' && $model->getIncrementing()
+                    ? $this->foreignId($column ?: $model->getForeignKey())
+                    : $this->foreignUuid($column ?: $model->getForeignKey());
     }
 
     /**
      * Create a new float column on the table.
      *
      * @param  string  $column
-     * @param  int  $precision
+     * @param  int  $total
+     * @param  int  $places
+     * @param  bool  $unsigned
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function float($column, $precision = 53)
+    public function float($column, $total = 8, $places = 2, $unsigned = false)
     {
-        return $this->addColumn('float', $column, compact('precision'));
+        return $this->addColumn('float', $column, compact('total', 'places', 'unsigned'));
     }
 
     /**
      * Create a new double column on the table.
      *
      * @param  string  $column
+     * @param  int|null  $total
+     * @param  int|null  $places
+     * @param  bool  $unsigned
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function double($column)
+    public function double($column, $total = null, $places = null, $unsigned = false)
     {
-        return $this->addColumn('double', $column);
+        return $this->addColumn('double', $column, compact('total', 'places', 'unsigned'));
     }
 
     /**
@@ -1102,11 +981,51 @@ class Blueprint
      * @param  string  $column
      * @param  int  $total
      * @param  int  $places
+     * @param  bool  $unsigned
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function decimal($column, $total = 8, $places = 2)
+    public function decimal($column, $total = 8, $places = 2, $unsigned = false)
     {
-        return $this->addColumn('decimal', $column, compact('total', 'places'));
+        return $this->addColumn('decimal', $column, compact('total', 'places', 'unsigned'));
+    }
+
+    /**
+     * Create a new unsigned float column on the table.
+     *
+     * @param  string  $column
+     * @param  int  $total
+     * @param  int  $places
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function unsignedFloat($column, $total = 8, $places = 2)
+    {
+        return $this->float($column, $total, $places, true);
+    }
+
+    /**
+     * Create a new unsigned double column on the table.
+     *
+     * @param  string  $column
+     * @param  int  $total
+     * @param  int  $places
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function unsignedDouble($column, $total = null, $places = null)
+    {
+        return $this->double($column, $total, $places, true);
+    }
+
+    /**
+     * Create a new unsigned decimal column on the table.
+     *
+     * @param  string  $column
+     * @param  int  $total
+     * @param  int  $places
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function unsignedDecimal($column, $total = 8, $places = 2)
+    {
+        return $this->decimal($column, $total, $places, true);
     }
 
     /**
@@ -1129,8 +1048,6 @@ class Blueprint
      */
     public function enum($column, array $allowed)
     {
-        $allowed = array_map(fn ($value) => enum_value($value), $allowed);
-
         return $this->addColumn('enum', $column, compact('allowed'));
     }
 
@@ -1186,10 +1103,8 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function dateTime($column, $precision = null)
+    public function dateTime($column, $precision = 0)
     {
-        $precision ??= $this->defaultTimePrecision();
-
         return $this->addColumn('dateTime', $column, compact('precision'));
     }
 
@@ -1200,10 +1115,8 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function dateTimeTz($column, $precision = null)
+    public function dateTimeTz($column, $precision = 0)
     {
-        $precision ??= $this->defaultTimePrecision();
-
         return $this->addColumn('dateTimeTz', $column, compact('precision'));
     }
 
@@ -1214,10 +1127,8 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function time($column, $precision = null)
+    public function time($column, $precision = 0)
     {
-        $precision ??= $this->defaultTimePrecision();
-
         return $this->addColumn('time', $column, compact('precision'));
     }
 
@@ -1228,10 +1139,8 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function timeTz($column, $precision = null)
+    public function timeTz($column, $precision = 0)
     {
-        $precision ??= $this->defaultTimePrecision();
-
         return $this->addColumn('timeTz', $column, compact('precision'));
     }
 
@@ -1242,10 +1151,8 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function timestamp($column, $precision = null)
+    public function timestamp($column, $precision = 0)
     {
-        $precision ??= $this->defaultTimePrecision();
-
         return $this->addColumn('timestamp', $column, compact('precision'));
     }
 
@@ -1256,10 +1163,8 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function timestampTz($column, $precision = null)
+    public function timestampTz($column, $precision = 0)
     {
-        $precision ??= $this->defaultTimePrecision();
-
         return $this->addColumn('timestampTz', $column, compact('precision'));
     }
 
@@ -1267,14 +1172,13 @@ class Blueprint
      * Add nullable creation and update timestamps to the table.
      *
      * @param  int|null  $precision
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\Schema\ColumnDefinition>
+     * @return void
      */
-    public function timestamps($precision = null)
+    public function timestamps($precision = 0)
     {
-        return new Collection([
-            $this->timestamp('created_at', $precision)->nullable(),
-            $this->timestamp('updated_at', $precision)->nullable(),
-        ]);
+        $this->timestamp('created_at', $precision)->nullable();
+
+        $this->timestamp('updated_at', $precision)->nullable();
     }
 
     /**
@@ -1283,52 +1187,24 @@ class Blueprint
      * Alias for self::timestamps().
      *
      * @param  int|null  $precision
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\Schema\ColumnDefinition>
+     * @return void
      */
-    public function nullableTimestamps($precision = null)
+    public function nullableTimestamps($precision = 0)
     {
-        return $this->timestamps($precision);
+        $this->timestamps($precision);
     }
 
     /**
-     * Add nullable creation and update timestampTz columns to the table.
+     * Add creation and update timestampTz columns to the table.
      *
      * @param  int|null  $precision
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\Schema\ColumnDefinition>
+     * @return void
      */
-    public function timestampsTz($precision = null)
+    public function timestampsTz($precision = 0)
     {
-        return new Collection([
-            $this->timestampTz('created_at', $precision)->nullable(),
-            $this->timestampTz('updated_at', $precision)->nullable(),
-        ]);
-    }
+        $this->timestampTz('created_at', $precision)->nullable();
 
-    /**
-     * Add nullable creation and update timestampTz columns to the table.
-     *
-     * Alias for self::timestampsTz().
-     *
-     * @param  int|null  $precision
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\Schema\ColumnDefinition>
-     */
-    public function nullableTimestampsTz($precision = null)
-    {
-        return $this->timestampsTz($precision);
-    }
-
-    /**
-     * Add creation and update datetime columns to the table.
-     *
-     * @param  int|null  $precision
-     * @return \Illuminate\Support\Collection<int, \Illuminate\Database\Schema\ColumnDefinition>
-     */
-    public function datetimes($precision = null)
-    {
-        return new Collection([
-            $this->datetime('created_at', $precision)->nullable(),
-            $this->datetime('updated_at', $precision)->nullable(),
-        ]);
+        $this->timestampTz('updated_at', $precision)->nullable();
     }
 
     /**
@@ -1338,7 +1214,7 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function softDeletes($column = 'deleted_at', $precision = null)
+    public function softDeletes($column = 'deleted_at', $precision = 0)
     {
         return $this->timestamp($column, $precision)->nullable();
     }
@@ -1350,21 +1226,9 @@ class Blueprint
      * @param  int|null  $precision
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function softDeletesTz($column = 'deleted_at', $precision = null)
+    public function softDeletesTz($column = 'deleted_at', $precision = 0)
     {
         return $this->timestampTz($column, $precision)->nullable();
-    }
-
-    /**
-     * Add a "deleted at" datetime column to the table.
-     *
-     * @param  string  $column
-     * @param  int|null  $precision
-     * @return \Illuminate\Database\Schema\ColumnDefinition
-     */
-    public function softDeletesDatetime($column = 'deleted_at', $precision = null)
-    {
-        return $this->datetime($column, $precision)->nullable();
     }
 
     /**
@@ -1382,13 +1246,11 @@ class Blueprint
      * Create a new binary column on the table.
      *
      * @param  string  $column
-     * @param  int|null  $length
-     * @param  bool  $fixed
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function binary($column, $length = null, $fixed = false)
+    public function binary($column)
     {
-        return $this->addColumn('binary', $column, compact('length', 'fixed'));
+        return $this->addColumn('binary', $column);
     }
 
     /**
@@ -1423,7 +1285,7 @@ class Blueprint
      * @param  int|null  $length
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function ulid($column = 'ulid', $length = 26)
+    public function ulid($column = 'uuid', $length = 26)
     {
         return $this->char($column, $length);
     }
@@ -1470,26 +1332,100 @@ class Blueprint
      * Create a new geometry column on the table.
      *
      * @param  string  $column
-     * @param  string|null  $subtype
-     * @param  int  $srid
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function geometry($column, $subtype = null, $srid = 0)
+    public function geometry($column)
     {
-        return $this->addColumn('geometry', $column, compact('subtype', 'srid'));
+        return $this->addColumn('geometry', $column);
     }
 
     /**
-     * Create a new geography column on the table.
+     * Create a new point column on the table.
      *
      * @param  string  $column
-     * @param  string|null  $subtype
-     * @param  int  $srid
+     * @param  int|null  $srid
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
-    public function geography($column, $subtype = null, $srid = 4326)
+    public function point($column, $srid = null)
     {
-        return $this->addColumn('geography', $column, compact('subtype', 'srid'));
+        return $this->addColumn('point', $column, compact('srid'));
+    }
+
+    /**
+     * Create a new linestring column on the table.
+     *
+     * @param  string  $column
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function lineString($column)
+    {
+        return $this->addColumn('linestring', $column);
+    }
+
+    /**
+     * Create a new polygon column on the table.
+     *
+     * @param  string  $column
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function polygon($column)
+    {
+        return $this->addColumn('polygon', $column);
+    }
+
+    /**
+     * Create a new geometrycollection column on the table.
+     *
+     * @param  string  $column
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function geometryCollection($column)
+    {
+        return $this->addColumn('geometrycollection', $column);
+    }
+
+    /**
+     * Create a new multipoint column on the table.
+     *
+     * @param  string  $column
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function multiPoint($column)
+    {
+        return $this->addColumn('multipoint', $column);
+    }
+
+    /**
+     * Create a new multilinestring column on the table.
+     *
+     * @param  string  $column
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function multiLineString($column)
+    {
+        return $this->addColumn('multilinestring', $column);
+    }
+
+    /**
+     * Create a new multipolygon column on the table.
+     *
+     * @param  string  $column
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function multiPolygon($column)
+    {
+        return $this->addColumn('multipolygon', $column);
+    }
+
+    /**
+     * Create a new multipolygon column on the table.
+     *
+     * @param  string  $column
+     * @return \Illuminate\Database\Schema\ColumnDefinition
+     */
+    public function multiPolygonZ($column)
+    {
+        return $this->addColumn('multipolygonz', $column);
     }
 
     /**
@@ -1505,46 +1441,20 @@ class Blueprint
     }
 
     /**
-     * Create a new vector column on the table.
-     *
-     * @param  string  $column
-     * @param  int|null  $dimensions
-     * @return \Illuminate\Database\Schema\ColumnDefinition
-     */
-    public function vector($column, $dimensions = null)
-    {
-        $options = $dimensions ? compact('dimensions') : [];
-
-        return $this->addColumn('vector', $column, $options);
-    }
-
-    /**
-     * Create a new tsvector column on the table.
-     *
-     * @param  string  $column
-     * @return \Illuminate\Database\Schema\ColumnDefinition
-     */
-    public function tsvector($column)
-    {
-        return $this->addColumn('tsvector', $column);
-    }
-
-    /**
      * Add the proper columns for a polymorphic table.
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function morphs($name, $indexName = null, $after = null)
+    public function morphs($name, $indexName = null)
     {
         if (Builder::$defaultMorphKeyType === 'uuid') {
-            $this->uuidMorphs($name, $indexName, $after);
+            $this->uuidMorphs($name, $indexName);
         } elseif (Builder::$defaultMorphKeyType === 'ulid') {
-            $this->ulidMorphs($name, $indexName, $after);
+            $this->ulidMorphs($name, $indexName);
         } else {
-            $this->numericMorphs($name, $indexName, $after);
+            $this->numericMorphs($name, $indexName);
         }
     }
 
@@ -1553,17 +1463,16 @@ class Blueprint
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function nullableMorphs($name, $indexName = null, $after = null)
+    public function nullableMorphs($name, $indexName = null)
     {
         if (Builder::$defaultMorphKeyType === 'uuid') {
-            $this->nullableUuidMorphs($name, $indexName, $after);
+            $this->nullableUuidMorphs($name, $indexName);
         } elseif (Builder::$defaultMorphKeyType === 'ulid') {
-            $this->nullableUlidMorphs($name, $indexName, $after);
+            $this->nullableUlidMorphs($name, $indexName);
         } else {
-            $this->nullableNumericMorphs($name, $indexName, $after);
+            $this->nullableNumericMorphs($name, $indexName);
         }
     }
 
@@ -1572,16 +1481,13 @@ class Blueprint
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function numericMorphs($name, $indexName = null, $after = null)
+    public function numericMorphs($name, $indexName = null)
     {
-        $this->string("{$name}_type")
-            ->after($after);
+        $this->string("{$name}_type");
 
-        $this->unsignedBigInteger("{$name}_id")
-            ->after(! is_null($after) ? "{$name}_type" : null);
+        $this->unsignedBigInteger("{$name}_id");
 
         $this->index(["{$name}_type", "{$name}_id"], $indexName);
     }
@@ -1591,18 +1497,13 @@ class Blueprint
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function nullableNumericMorphs($name, $indexName = null, $after = null)
+    public function nullableNumericMorphs($name, $indexName = null)
     {
-        $this->string("{$name}_type")
-            ->nullable()
-            ->after($after);
+        $this->string("{$name}_type")->nullable();
 
-        $this->unsignedBigInteger("{$name}_id")
-            ->nullable()
-            ->after(! is_null($after) ? "{$name}_type" : null);
+        $this->unsignedBigInteger("{$name}_id")->nullable();
 
         $this->index(["{$name}_type", "{$name}_id"], $indexName);
     }
@@ -1612,16 +1513,13 @@ class Blueprint
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function uuidMorphs($name, $indexName = null, $after = null)
+    public function uuidMorphs($name, $indexName = null)
     {
-        $this->string("{$name}_type")
-            ->after($after);
+        $this->string("{$name}_type");
 
-        $this->uuid("{$name}_id")
-            ->after(! is_null($after) ? "{$name}_type" : null);
+        $this->uuid("{$name}_id");
 
         $this->index(["{$name}_type", "{$name}_id"], $indexName);
     }
@@ -1631,18 +1529,13 @@ class Blueprint
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function nullableUuidMorphs($name, $indexName = null, $after = null)
+    public function nullableUuidMorphs($name, $indexName = null)
     {
-        $this->string("{$name}_type")
-            ->nullable()
-            ->after($after);
+        $this->string("{$name}_type")->nullable();
 
-        $this->uuid("{$name}_id")
-            ->nullable()
-            ->after(! is_null($after) ? "{$name}_type" : null);
+        $this->uuid("{$name}_id")->nullable();
 
         $this->index(["{$name}_type", "{$name}_id"], $indexName);
     }
@@ -1652,16 +1545,13 @@ class Blueprint
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function ulidMorphs($name, $indexName = null, $after = null)
+    public function ulidMorphs($name, $indexName = null)
     {
-        $this->string("{$name}_type")
-            ->after($after);
+        $this->string("{$name}_type");
 
-        $this->ulid("{$name}_id")
-            ->after(! is_null($after) ? "{$name}_type" : null);
+        $this->ulid("{$name}_id");
 
         $this->index(["{$name}_type", "{$name}_id"], $indexName);
     }
@@ -1671,42 +1561,25 @@ class Blueprint
      *
      * @param  string  $name
      * @param  string|null  $indexName
-     * @param  string|null  $after
      * @return void
      */
-    public function nullableUlidMorphs($name, $indexName = null, $after = null)
+    public function nullableUlidMorphs($name, $indexName = null)
     {
-        $this->string("{$name}_type")
-            ->nullable()
-            ->after($after);
+        $this->string("{$name}_type")->nullable();
 
-        $this->ulid("{$name}_id")
-            ->nullable()
-            ->after(! is_null($after) ? "{$name}_type" : null);
+        $this->ulid("{$name}_id")->nullable();
 
         $this->index(["{$name}_type", "{$name}_id"], $indexName);
     }
 
     /**
-     * Add the `remember_token` column to the table.
+     * Adds the `remember_token` column to the table.
      *
      * @return \Illuminate\Database\Schema\ColumnDefinition
      */
     public function rememberToken()
     {
         return $this->string('remember_token', 100)->nullable();
-    }
-
-    /**
-     * Create a new custom column on the table.
-     *
-     * @param  string  $column
-     * @param  string  $definition
-     * @return \Illuminate\Database\Schema\ColumnDefinition
-     */
-    public function rawColumn($column, $definition)
-    {
-        return $this->addColumn('raw', $column, compact('definition'));
     }
 
     /**
@@ -1721,16 +1594,15 @@ class Blueprint
     }
 
     /**
-     * Create a new index command on the blueprint.
+     * Add a new index command to the blueprint.
      *
      * @param  string  $type
      * @param  string|array  $columns
      * @param  string  $index
      * @param  string|null  $algorithm
-     * @param  string|null  $operatorClass
      * @return \Illuminate\Support\Fluent
      */
-    protected function indexCommand($type, $columns, $index, $algorithm = null, $operatorClass = null)
+    protected function indexCommand($type, $columns, $index, $algorithm = null)
     {
         $columns = (array) $columns;
 
@@ -1740,7 +1612,7 @@ class Blueprint
         $index = $index ?: $this->createIndexName($type, $columns);
 
         return $this->addCommand(
-            $type, compact('index', 'columns', 'algorithm', 'operatorClass')
+            $type, compact('index', 'columns', 'algorithm')
         );
     }
 
@@ -1775,15 +1647,7 @@ class Blueprint
      */
     protected function createIndexName($type, array $columns)
     {
-        $table = $this->table;
-
-        if ($this->connection->getConfig('prefix_indexes')) {
-            $table = str_contains($this->table, '.')
-                ? substr_replace($this->table, '.'.$this->connection->getTablePrefix(), strrpos($this->table, '.'), 1)
-                : $this->connection->getTablePrefix().$this->table;
-        }
-
-        $index = strtolower($table.'_'.implode('_', $columns).'_'.$type);
+        $index = strtolower($this->prefix.$this->table.'_'.implode('_', $columns).'_'.$type);
 
         return str_replace(['-', '.'], '_', $index);
     }
@@ -1813,10 +1677,6 @@ class Blueprint
     {
         $this->columns[] = $definition;
 
-        if (! $this->creating()) {
-            $this->commands[] = $definition;
-        }
-
         if ($this->after) {
             $definition->after($this->after);
 
@@ -1830,7 +1690,7 @@ class Blueprint
      * Add the columns from the callback after the given column.
      *
      * @param  string  $column
-     * @param  (\Closure(self): void)  $callback
+     * @param  \Closure  $callback
      * @return void
      */
     public function after($column, Closure $callback)
@@ -1852,10 +1712,6 @@ class Blueprint
     {
         $this->columns = array_values(array_filter($this->columns, function ($c) use ($name) {
             return $c['name'] != $name;
-        }));
-
-        $this->commands = array_values(array_filter($this->commands, function ($c) use ($name) {
-            return ! $c instanceof ColumnDefinition || $c['name'] != $name;
         }));
 
         return $this;
@@ -1898,18 +1754,6 @@ class Blueprint
     }
 
     /**
-     * Get the table prefix.
-     *
-     * @deprecated Use DB::getTablePrefix()
-     *
-     * @return string
-     */
-    public function getPrefix()
-    {
-        return $this->connection->getTablePrefix();
-    }
-
-    /**
      * Get the columns on the blueprint.
      *
      * @return \Illuminate\Database\Schema\ColumnDefinition[]
@@ -1930,26 +1774,6 @@ class Blueprint
     }
 
     /**
-     * Determine if the blueprint has state.
-     *
-     * @return bool
-     */
-    private function hasState(): bool
-    {
-        return ! is_null($this->state);
-    }
-
-    /**
-     * Get the state of the blueprint.
-     *
-     * @return \Illuminate\Database\Schema\BlueprintState
-     */
-    public function getState()
-    {
-        return $this->state;
-    }
-
-    /**
      * Get the columns on the blueprint that should be added.
      *
      * @return \Illuminate\Database\Schema\ColumnDefinition[]
@@ -1964,8 +1788,6 @@ class Blueprint
     /**
      * Get the columns on the blueprint that should be changed.
      *
-     * @deprecated Will be removed in a future Laravel version.
-     *
      * @return \Illuminate\Database\Schema\ColumnDefinition[]
      */
     public function getChangedColumns()
@@ -1976,10 +1798,32 @@ class Blueprint
     }
 
     /**
-     * Get the default time precision.
+     * Determine if the blueprint has auto-increment columns.
+     *
+     * @return bool
      */
-    protected function defaultTimePrecision(): ?int
+    public function hasAutoIncrementColumn()
     {
-        return $this->connection->getSchemaBuilder()::$defaultTimePrecision;
+        return ! is_null(collect($this->getAddedColumns())->first(function ($column) {
+            return $column->autoIncrement === true;
+        }));
+    }
+
+    /**
+     * Get the auto-increment column starting values.
+     *
+     * @return array
+     */
+    public function autoIncrementingStartingValues()
+    {
+        if (! $this->hasAutoIncrementColumn()) {
+            return [];
+        }
+
+        return collect($this->getAddedColumns())->mapWithKeys(function ($column) {
+            return $column->autoIncrement === true
+                        ? [$column->name => $column->get('startingValue', $column->get('from'))]
+                        : [$column->name => null];
+        })->filter()->all();
     }
 }
