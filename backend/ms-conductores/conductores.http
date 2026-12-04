@@ -1,0 +1,41 @@
+### 1. Crear un conductor (POST)
+POST http://127.0.0.1:8002/conductores
+Content-Type: application/json
+
+{
+    "nombres": "Carlos",
+    "apellidos": "Gomez",
+    "documento": "1049123456",
+    "telefono": "3105551234",
+    "correo": "carlos.gomez@correo.com",
+    "numero_licencia": "LIC-98765",
+    "categoria_licencia": "C2",
+    "fecha_vencimiento_licencia": "2028-05-20",
+    "estado": "disponible"
+}
+
+### 2. Listar todos los conductores (GET)
+GET http://127.0.0.1:8002/conductores
+
+### 3. Obtener un conductor por ID (GET)
+GET http://127.0.0.1:8002/conductores/1
+
+### 4. Actualizar estado de un conductor (PUT)
+PUT http://127.0.0.1:8002/conductores/3
+Content-Type: application/json
+
+{
+    "estado": "en_ruta"
+}
+
+### 5. Eliminar un conductor (DELETE)
+DELETE http://127.0.0.1:8002/conductores/3
+
+### 6. Buscar por documento (GET)
+GET http://127.0.0.1:8002/conductores/documento/1000123456
+
+### 7. Buscar por licencia (GET)
+GET http://127.0.0.1:8002/conductores/licencia/LIC-1002
+
+### 8. Buscar por estado (GET)
+GET http://127.0.0.1:8002/conductores/estado/disponible

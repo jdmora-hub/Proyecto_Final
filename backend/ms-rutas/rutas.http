@@ -1,0 +1,46 @@
+### 1. Crear una ruta (POST)
+POST http://127.0.0.1:8004/rutas
+Content-Type: application/json
+
+{
+    "ciudad_origen": "Tunja",
+    "ciudad_destino": "Bogotá",
+    "distancia": 140.50,
+    "tiempo_estimado": "2 horas 30 minutos",
+    "observaciones": "Peajes Albarracín, El Roble y Andes"
+}
+
+### 2. Listar rutas (GET)
+GET http://127.0.0.1:8004/rutas
+
+### 3. Buscar ruta por origen (GET)
+GET http://127.0.0.1:8004/rutas/origen/Tunja
+
+### 4. Programar un viaje (POST)
+POST http://127.0.0.1:8004/programaciones-viajes
+Content-Type: application/json
+
+{
+    "conductor_id": 1,
+    "vehiculo_id": 1,
+    "ruta_id": 1,
+    "fecha_salida": "2026-11-25",
+    "hora_salida": "06:00:00",
+    "fecha_estimada_llegada": "2026-11-25",
+    "observaciones": "Carga completa",
+    "estado": "programado"
+}
+
+### 5. Listar programaciones de viajes (GET)
+GET http://127.0.0.1:8004/programaciones-viajes
+
+### 6. Filtrar viajes por estado (GET)
+GET http://127.0.0.1:8004/programaciones-viajes/estado/programado
+
+### 7. Actualizar estado del viaje a en_transito (PUT)
+PUT http://127.0.0.1:8004/programaciones-viajes/2
+Content-Type: application/json
+
+{
+    "estado": "en_transito"
+}

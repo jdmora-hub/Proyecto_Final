@@ -1,0 +1,16 @@
+### 1. Iniciar sesión (POST)
+POST http://127.0.0.1:8001/login
+Content-Type: application/json
+
+{
+    "correo": "logistica@logitrans.com",
+    "contrasena": "logistica123"
+}
+
+### 2. Validar sesión (GET)
+GET http://127.0.0.1:8001/validar-sesion
+Authorization: Bearer 6f39fddbc8beb3c158746f98c65019a60724e2e34fa9db2d32719f1d82c639ad
+
+### 3. Cerrar sesión (POST)
+POST http://127.0.0.1:8001/logout
+Authorization: Bearer 6f39fddbc8beb3c158746f98c65019a60724e2e34fa9db2d32719f1d82c639ad

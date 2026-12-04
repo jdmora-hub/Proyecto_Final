@@ -1,0 +1,35 @@
+### 1. Registrar un vehículo (POST)
+POST http://127.0.0.1:8003/vehiculos
+Content-Type: application/json
+
+{
+    "placa": "DEF456",
+    "tipo_vehiculo": "Tractomula",
+    "capacidad_carga": 18000.00,
+    "modelo": "2024",
+    "marca": "Kenworth",
+    "estado": "disponible"
+}
+
+### 2. Listar todos los vehículos (GET)
+GET http://127.0.0.1:8003/vehiculos
+
+### 3. Buscar por placa (GET)
+GET http://127.0.0.1:8003/vehiculos/placa/ABC123
+
+### 4. Buscar por estado (GET)
+GET http://127.0.0.1:8003/vehiculos/estado/disponible
+
+### 5. Buscar por tipo (GET)
+GET http://127.0.0.1:8003/vehiculos/tipo/Camion
+
+### 6. Actualizar estado a mantenimiento (PUT)
+PUT http://127.0.0.1:8003/vehiculos/3
+Content-Type: application/json
+
+{
+    "estado": "mantenimiento"
+}
+
+### 7. Eliminar vehículo (DELETE)
+DELETE http://127.0.0.1:8003/vehiculos/3

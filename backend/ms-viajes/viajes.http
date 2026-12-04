@@ -1,0 +1,29 @@
+### 1. Registrar seguimiento de viaje (POST)
+POST http://127.0.0.1:8005/seguimientos-viajes
+Content-Type: application/json
+
+{
+    "programacion_viaje_id": 1,
+    "fecha": "2026-11-26",
+    "hora": "08:30:00",
+    "estado": "en_transito",
+    "novedad": "Vehículo pasando por peaje Albarracín sin novedades"
+}
+
+### 2. Listar todos los seguimientos (GET)
+GET http://127.0.0.1:8005/seguimientos-viajes
+
+### 3. Consultar historial de un viaje específico (GET)
+GET http://127.0.0.1:8005/seguimientos-viajes/viaje/1
+
+### 4. Filtrar por estado (GET)
+GET http://127.0.0.1:8005/seguimientos-viajes/estado/en_transito
+
+### 5. Actualizar seguimiento / novedad (PUT)
+PUT http://127.0.0.1:8005/seguimientos-viajes/3
+Content-Type: application/json
+
+{
+    "estado": "finalizado",
+    "novedad": "Entrega completada en destino"
+}
